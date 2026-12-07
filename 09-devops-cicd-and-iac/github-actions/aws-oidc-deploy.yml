@@ -1,0 +1,33 @@
+name: Deploy to AWS via OIDC
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  id-token: write # Required for GitHub OIDC token generation
+  contents: read
+
+jobs:
+  verify-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure AWS credentials (OIDC - no static keys)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::123456789012:role/GitHubActionsDeployRole
+          aws-region: ap-south-1
+
+      - name: Verify AWS Identity
+        run: aws sts get-caller-identity
+
+      - name: Terraform Init & Plan
+        working-directory: 09-devops-cicd-and-iac/terraform
+        run: |
+          terraform init -input=false
+          terraform validate
+          terraform plan -no-color

@@ -1,0 +1,45 @@
+# AWS / Cloud Secrets & Credentials (NEVER commit these)
+.env
+.env.*
+*.pem
+*.ppk
+*.key
+*.crt
+credentials
+aws-credentials*
+*secret*
+
+# Terraform
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+!example.tfvars
+crash.log
+override.tf
+override.tf.json
+
+# AWS SAM / CDK / Serverless
+.aws-sam/
+samconfig.toml
+cdk.out/
+.serverless/
+
+# Python / Boto3
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+
+# Node.js
+node_modules/
+dist/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
