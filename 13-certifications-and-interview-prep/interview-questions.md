@@ -1,119 +1,153 @@
-# 40+ AWS Interview Questions & Answers (Beginner -> Architect)
+# AWS Interview Questions & Answers (Beginner -> Hero)
+
+Organized into clear sections so you can revise **EC2**, **Amazon Storage**, **AWS VPC**, **Amazon Database**, **IAM & Security**, **Serverless**, and **DevOps/Architecture** in one go.
 
 ---
 
-## Section 1: IAM & Security
+## Section 1: EC2 Questions (Compute, Load Balancing & Auto Scaling)
 
-**1. What is the difference between an IAM User, Group, and Role?**
-- An **IAM User** is a permanent identity with long-term credentials. A **Group** organizes users to attach shared policies. A **Role** provides temporary STS credentials assumed by trusted identities (EC2, Lambda, cross-account users, GitHub OIDC) and has no permanent password or access keys.
+**1. What is an EC2 Instance, and what do the naming parts in `c6i.xlarge` mean?**
+- An EC2 instance is a virtual server in AWS. In `c6i.xlarge`: `c` = Compute optimized family, `6` = 6th generation, `i` = Intel CPU (`g` = Graviton ARM, `a` = AMD), `xlarge` = CPU/RAM size.
 
-**2. What happens if an IAM User has an `Allow` in one policy and an `Explicit Deny` in another?**
-- **Explicit Deny always wins.** AWS evaluates explicit denies first; if any matching statement says `Deny`, access is rejected immediately.
+**2. Compare On-Demand, Reserved Instances, Savings Plans, and Spot Instances.**
+- **On-Demand**: Pay per second, zero commitment (unpredictable/short-term workloads).
+- **Reserved Instances / Savings Plans**: Up to 72% discount for 1- or 3-year steady-state commitments (Savings Plans are more flexible across instance families/regions).
+- **Spot**: Up to 90% off unused capacity, can be reclaimed with a **2-minute warning** (great for batch jobs, CI/CD, stateless workers).
 
-**3. How do Service Control Policies (SCPs) differ from IAM Policies?**
-- SCPs (in AWS Organizations) define the **maximum permission boundary** for an entire member account or OU. They **never grant** permissions by themselves—an action must be allowed by BOTH the SCP and the identity/resource policy. SCPs even restrict the member account's Root User.
+**3. What is the difference between an EBS Snapshot and an AMI?**
+- An **EBS Snapshot** is an incremental backup of a single EBS volume. An **AMI (Amazon Machine Image)** is a complete bootable server template (OS + software + EBS snapshots + launch permissions) used to launch new EC2 instances.
 
-**4. How do you allow an EC2 instance in Account A to access an S3 bucket in Account B without access keys?**
-- Either attach an IAM Role to the EC2 in Account A and add a **cross-account S3 Bucket Policy** in Account B granting that Role ARN access (or use `sts:AssumeRole` into a Role in Account B).
+**4. Why should you enforce IMDSv2 on EC2?**
+- IMDSv1 (`GET 169.254.169.254`) can be exploited via SSRF vulnerabilities to steal IAM role credentials. IMDSv2 requires a session token obtained via `PUT` with a custom header and TTL, blocking SSRF exploits.
 
-**5. Secrets Manager vs SSM Parameter Store: when do you pick each?**
-- Choose **Secrets Manager** when you need built-in **automatic credential rotation** (e.g., RDS passwords every 30 days). Choose **SSM Parameter Store** (`SecureString` with KMS) for app config and static secrets where cost matters (Standard tier is free).
+**5. How can engineers connect to private EC2 instances without opening port 22 or using a Bastion host?**
+- Use **AWS Systems Manager (SSM) Session Manager** with the `AmazonSSMManagedInstanceCore` IAM role. Access is governed by IAM and logged to CloudTrail/S3.
 
-**6. How does AWS KMS Envelope Encryption work?**
-- KMS generates a Data Key (plaintext + encrypted copy). Your app encrypts large payloads locally using the plaintext Data Key, discards the plaintext key from memory, and stores the encrypted data alongside the encrypted Data Key.
+**6. When do you choose an ALB vs an NLB?**
+- Choose **ALB (Layer 7)** for HTTP/HTTPS path/host routing, WebSockets, or Lambda targets. Choose **NLB (Layer 4)** for TCP/UDP/TLS, microsecond latency, millions of requests/sec, preserving source client IP, or **static IP addresses** per AZ.
 
-**7. Why should you enforce IMDSv2 on EC2?**
-- IMDSv1 uses simple `GET` requests (`169.254.169.254`), making it vulnerable to Server-Side Request Forgery (SSRF) attacks stealing IAM role credentials. IMDSv2 requires a session token via `PUT` with a custom header and TTL, blocking most SSRF exploits.
+**7. How does Auto Scaling work with an ALB?**
+- Auto Scaling Groups use a **Launch Template** and **ELB Health Checks** to automatically add instances (`scale out`) when CPU/request load rises and replace crashed instances across multiple AZs.
 
----
-
-## Section 2: Networking & VPC
-
-**8. What makes a Subnet "Public" vs "Private" in AWS?**
-- A **Public Subnet** has a Route Table entry sending `0.0.0.0/0` to an **Internet Gateway (IGW)**. A **Private Subnet** has no route to an IGW; outbound internet traffic (if needed) routes through a **NAT Gateway** located in a public subnet.
-
-**9. Compare Security Groups and Network ACLs.**
-- Security Groups are **stateful** (return traffic auto-allowed), **Allow-only**, and operate at the **ENI/instance level**. NACLs are **stateless** (require explicit inbound + outbound rules including ephemeral ports `1024-65535`), support **Allow & Deny** rules evaluated in rule-number order, and operate at the **subnet level**.
-
-**10. An EC2 instance in a private subnet needs to download files from S3 without paying NAT Gateway data processing fees. How?**
-- Create an **S3 Gateway VPC Endpoint** and attach it to the private subnet's Route Table. It is **free** and keeps traffic inside the AWS backbone.
-
-**11. Why can't VPC Peering work between `A <-> B` and `B <-> C` to let `A` reach `C`?**
-- VPC Peering is **non-transitive**. To connect many VPCs transitively at scale, use **AWS Transit Gateway (TGW)**.
-
-**12. How do you connect an on-premises data center to AWS with consistent 10 Gbps latency?**
-- Use **AWS Direct Connect (DX)** (dedicated physical fiber), optionally backed up by an IPSec **Site-to-Site VPN** for high availability.
-
-**13. Alias Record vs CNAME in Route 53?**
-- An **Alias** record works at the root/apex domain (`example.com`), points natively to AWS resources (ALB, CloudFront, S3), and queries to AWS targets are free. A **CNAME** cannot be used on the zone apex.
+**8. When would you use AWS Elastic Beanstalk instead of raw EC2?**
+- When you want **PaaS**: upload your Python/Node/Java/Docker code and let AWS automatically provision and manage the EC2, ALB, Auto Scaling, and health monitoring.
 
 ---
 
-## Section 3: Compute, Load Balancing & Storage
+## Section 2: Amazon Storage Questions (S3, EBS, EFS)
 
-**14. When would you choose an NLB over an ALB?**
-- Choose **NLB** for Layer 4 TCP/UDP/TLS traffic, ultra-low microsecond latency, millions of requests/sec, preserving source client IP natively, or when you need **static IP addresses** per AZ. Choose **ALB** for Layer 7 HTTP/HTTPS path/host/header routing or Lambda targets.
+**9. Compare Amazon S3, EBS, and EFS.**
+- **S3**: Regional object storage accessed via HTTP/API (`11 nines` durability, unlimited size, cannot mount as OS boot disk).
+- **EBS**: **Single-AZ** block storage attached to EC2 (OS root disk, transactional DB volumes).
+- **EFS**: Multi-AZ **NFSv4** shared Linux file system mounted simultaneously by many EC2/ECS/Lambda instances.
 
-**15. How can engineers SSH into private EC2 instances with zero open inbound ports and no Bastion host?**
-- Use **AWS Systems Manager (SSM) Session Manager** with the `AmazonSSMManagedInstanceCore` IAM role. Sessions are authenticated via IAM and logged to CloudTrail/S3.
+**10. What happens to data on EC2 Instance Store vs EBS when you Stop vs Terminate an instance?**
+- **Instance Store** is ephemeral: survives a *reboot*, **lost** on *Stop*, *Hibernate*, or *Terminate*. **EBS** persists across *Stop/Start* (and survives *Terminate* if `DeleteOnTermination` is `false`).
 
-**16. When should you use `gp3` vs `io2` EBS volumes?**
-- Use **`gp3`** as the default for almost all workloads (3,000 IOPS & 125 MB/s baseline, tunable independently). Use **`io2` / `io2 Block Express`** for mission-critical sub-millisecond DBs needing >16,000 IOPS, 99.999% durability, or EBS Multi-Attach.
+**11. When should you use `gp3` vs `io2` EBS volumes?**
+- **`gp3`** is the default for almost everything (3,000 IOPS & 125 MB/s baseline, cheaper than `gp2`). **`io2` / `io2 Block Express`** is for mission-critical sub-ms DBs needing >16,000 IOPS or EBS Multi-Attach.
 
-**17. Compare S3, EBS, and EFS.**
-- **S3**: Regional object storage via HTTP API (11 nines durability, unlimited scale, cannot mount as OS disk).
-- **EBS**: Single-AZ block storage attached to EC2 (OS root disk, databases).
-- **EFS**: Multi-AZ POSIX NFSv4 shared file system mounted concurrently by many EC2/ECS/Lambda instances.
+**12. Explain S3 Storage Classes (`Standard` vs `One Zone-IA` vs `Glacier`).**
+- **Standard**: Frequent active data. **Standard-IA**: Infrequent access, 30-day minimum, multi-AZ. **One Zone-IA**: 20% cheaper, 1 AZ only (great for regenerable thumbnails). **Glacier Instant / Flexible / Deep Archive**: Long-term archives (Deep Archive costs ~`$0.00099/GB/mo`, 180-day min, 12–48h restore).
 
-**18. How do you serve private S3 website assets globally over HTTPS?**
-- Keep S3 **100% private** (`Block All Public Access = ON`), put **Amazon CloudFront** in front with **Origin Access Control (OAC)**, attach an **ACM certificate in `us-east-1`**, and optionally add **AWS WAF**.
+**13. What is required to enable S3 Cross-Region Replication (CRR)?**
+- **S3 Versioning must be enabled** on both the source and destination buckets, plus an IAM Replication Role.
 
-**19. What happens to data on an EC2 Instance Store vs EBS when you Stop vs Terminate an instance?**
-- **Instance Store** is ephemeral: data survives a *reboot*, but is **lost** on *Stop*, *Hibernate*, or *Terminate*. **EBS** persists across *Stop/Start* (and survives *Terminate* if `DeleteOnTermination` is `false`).
+**14. How do you serve private S3 website files globally over HTTPS?**
+- Keep S3 **Block Public Access = ON**, place **Amazon CloudFront** in front with **Origin Access Control (OAC)**, and attach an **ACM certificate (created in `us-east-1`)**.
 
----
-
-## Section 4: Databases, Serverless & Containers
-
-**20. RDS Multi-AZ vs RDS Read Replica?**
-- **Multi-AZ** is for **High Availability / DR** (synchronous replication to standby in another AZ, automatic failover, standby is not readable). **Read Replicas** are for **read scaling** (asynchronous replication, separate endpoints, can be cross-region).
-
-**21. Why do serverless Lambda functions need RDS Proxy when talking to PostgreSQL/MySQL?**
-- Thousands of concurrent Lambda invocations each open new TCP DB connections, quickly exhausting the RDS `max_connections` limit. **RDS Proxy** pools and multiplexes connections efficiently.
-
-**22. In DynamoDB, why should you avoid `Scan` in production?**
-- `Scan` reads every single item in the entire table (consuming massive RCUs and latency). Design Partition Keys, Sort Keys, and GSIs to use **`Query`** or **`GetItem`** instead.
-
-**23. How do you prevent Lambda Cold Starts for latency-sensitive APIs?**
-- Enable **Provisioned Concurrency**, minimize deployment package size/dependencies, avoid placing Lambda inside a VPC unless needed (though Hyperplane ENIs reduced VPC cold starts dramatically), and reuse SDK clients outside `lambda_handler`.
-
-**24. When would you choose SQS vs SNS vs EventBridge?**
-- **SQS**: Buffer work for asynchronous worker consumers (rate-leveling, retries, DLQ).
-- **SNS**: Push fan-out to many subscribers simultaneously (`SNS -> multiple SQS`).
-- **EventBridge**: Smart JSON content-based event routing across AWS services, SaaS partners, and microservices.
-
-**25. ECS Fargate vs EKS: how do you decide?**
-- Choose **ECS Fargate** for fastest AWS-native container orchestration with zero cluster/node management. Choose **EKS** when the team already uses Kubernetes/Helm, needs K8s CRDs/operators, or requires cloud-agnostic portability.
+**15. How do you let a user temporarily upload/download a private S3 object without making the bucket public?**
+- Generate an **S3 Pre-Signed URL** with an expiration time (`aws s3 presign ... --expires-in 300`).
 
 ---
 
-## Section 5: Architecture, DevOps & Troubleshooting Scenarios
+## Section 3: AWS VPC Questions (Networking & DNS)
 
-**26. Scenario: Your web app behind an ALB shows `502 Bad Gateway` or `504 Gateway Timeout`. How do you debug?**
-- **`502`**: Target returned malformed HTTP response or closed connection early -> check app logs & ALB health check logs.
-- **`504`**: Target timed out -> check if app SG allows traffic from `ALB-SG`, check if target is overloaded (CPU/DB lock), or if ALB idle timeout (default 60s) is shorter than backend processing time.
+**16. What makes a Subnet "Public" vs "Private" in AWS?**
+- A **Public Subnet** has a Route Table rule `0.0.0.0/0 -> Internet Gateway (IGW)`. A **Private Subnet** has no direct route to IGW (outbound internet goes through a **NAT Gateway** placed in a public subnet).
 
-**27. Scenario: An EC2 instance cannot reach the internet even though it is in a Public Subnet. Check what?**
+**17. How many IPs are usable in a `/24` AWS subnet (`10.0.1.0/24`)?**
+- **251 usable IPs** (`256 - 5`). AWS reserves `.0` (network), `.1` (VPC router), `.2` (DNS), `.3` (future use), and `.255` (broadcast).
+
+**18. Compare Security Groups and Network ACLs (NACLs).**
+- **Security Groups**: Instance/ENI level, **Stateful** (return traffic auto-allowed), **Allow-only** rules.
+- **NACLs**: Subnet level, **Stateless** (must allow both inbound + outbound ephemeral ports `1024-65535`), supports **Allow & Deny** rules evaluated in rule-number order.
+
+**19. An EC2 in a private subnet needs to access S3 without paying NAT Gateway data fees. How?**
+- Create a **Gateway VPC Endpoint for S3** (free!) and add it to the private subnet's Route Table.
+
+**20. Why doesn't VPC Peering work transitively (`A <-> B` and `B <-> C` letting `A` reach `C`)?**
+- VPC Peering is **non-transitive** by design. To connect dozens/hundreds of VPCs transitively, use **AWS Transit Gateway (TGW)**.
+
+**21. Site-to-Site VPN vs AWS Direct Connect?**
+- **Site-to-Site VPN** is an encrypted IPSec tunnel over the public internet (fast to deploy, ~1.25 Gbps/tunnel). **Direct Connect** is a dedicated physical fiber line (consistent 1–100 Gbps latency, takes weeks/months).
+
+**22. Alias Record vs CNAME in Route 53?**
+- **Alias** works on the root apex domain (`example.com`), points natively to AWS resources (ALB, CloudFront, S3), and queries are free. **CNAME** cannot be used on the zone apex.
+
+**23. Scenario: An EC2 instance in a Public Subnet cannot reach the internet. What 4 things do you check?**
 1. Route table has `0.0.0.0/0 -> igw-xxx`?
-2. Instance has a **Public IP** or Elastic IP?
-3. Subnet's **NACL** allows outbound + inbound ephemeral ports (`1024-65535`)?
-4. Security Group allows outbound traffic?
+2. Instance has a **Public IP / Elastic IP**?
+3. Subnet **NACL** allows outbound + inbound ephemeral ports (`1024-65535`)?
+4. **Security Group** allows outbound traffic?
 
-**28. Scenario: You need to deploy changes with zero downtime and instant rollback on ECS/EC2.**
-- Use **Blue/Green deployment** via AWS CodeDeploy + ALB Target Groups (`Blue` = v1, `Green` = v2). Shift traffic gradually or all-at-once; keep Blue running briefly for instant rollback.
+---
 
-**29. Scenario: A critical app must survive an entire AWS Region outage with RTO < 5 mins and RPO < 1 min.**
-- Use **Aurora Global Database** (or **DynamoDB Global Tables**) replicated cross-region + **Pilot Light / Warm Standby** compute + **Route 53 Failover** health checks.
+## Section 4: Amazon Database Questions (RDS, Aurora, DynamoDB, Redshift, ElastiCache)
 
-**30. Scenario: How do you secure GitHub Actions deploying Terraform to AWS?**
-- Configure **GitHub Actions OIDC** with an AWS IAM OIDC Identity Provider trusting only your repo/branch—eliminating static IAM access keys completely—and store Terraform state in an encrypted S3 bucket with state locking.
+**24. RDS Multi-AZ vs RDS Read Replica?**
+- **Multi-AZ** is for **High Availability / DR** (synchronous replication to standby in another AZ, automatic failover, standby is not readable). **Read Replicas** are for **scaling reads** (asynchronous replication, own endpoint, can be cross-region).
+
+**25. Why choose Amazon Aurora over standard RDS MySQL/PostgreSQL?**
+- Aurora stores **6 copies across 3 AZs**, auto-scales storage up to **128 TB**, is up to 3x–5x faster, and supports **Aurora Serverless v2** and **Global Databases** (<1s cross-region replication).
+
+**26. Why do AWS Lambda functions need RDS Proxy?**
+- High-concurrency Lambdas open thousands of direct DB connections, exhausting RDS `max_connections`. **RDS Proxy** pools and shares connections safely.
+
+**27. In DynamoDB, why avoid `Scan` in production?**
+- `Scan` reads every item in the whole table (slow & expensive RCUs). Design Partition Keys, Sort Keys, and **GSIs** to use **`Query`** or **`GetItem`** instead.
+
+**28. LSI vs GSI in DynamoDB?**
+- **LSI (Local Secondary Index)**: Same Partition Key, different Sort Key, **must be created when creating the table** (max 5). **GSI (Global Secondary Index)**: Different Partition/Sort Key, can be added/deleted anytime (max 20).
+
+**29. When do you use Amazon Redshift vs Amazon RDS?**
+- **RDS** is for **OLTP** (row-level app transactions: insert/update an order). **Redshift** is a columnar **OLAP Data Warehouse** for fast SQL aggregations across billions of historical rows.
+
+**30. Redis vs Memcached in Amazon ElastiCache?**
+- Choose **Redis / Valkey** for persistence, Multi-AZ failover, complex data types (Sorted Sets for leaderboards), and Pub/Sub. Choose **Memcached** for simple multi-threaded ephemeral key-value caching.
+
+---
+
+## Section 5: IAM, Security, Serverless & DevOps
+
+**31. What happens if an IAM policy has both an `Allow` and an `Explicit Deny`?**
+- **Explicit Deny always wins.**
+
+**32. How do Service Control Policies (SCPs) work?**
+- SCPs (in AWS Organizations) set the **maximum permission boundary** for member accounts (even restricting the member account's Root User). They never grant permissions by themselves.
+
+**33. Secrets Manager vs SSM Parameter Store?**
+- **Secrets Manager** has built-in **automatic rotation** (`$0.40/secret/mo`). **SSM Parameter Store** is **free** (Standard tier) for config and static encrypted secrets.
+
+**34. How do security teams detect and investigate a compromised IAM key ("How did they come to know?")?**
+- **Detection**: Amazon GuardDuty alert / AWS Billing anomaly / GitHub secret scan alert.
+- **Investigation**: Filter **CloudTrail** by Access Key ID / Source IP (`RunInstances`, `CreateUser`) + inspect **VPC Flow Logs**.
+- **Remediation**: Revoke key & STS sessions immediately, quarantine compromised EC2 with an empty Security Group + EBS snapshot, rotate secrets.
+
+**35. How do you avoid Lambda Cold Starts?**
+- Enable **Provisioned Concurrency**, keep packages slim, and initialize SDK/DB clients outside `lambda_handler`.
+
+**36. SQS vs SNS vs EventBridge?**
+- **SQS**: Pull queue buffering work for consumers (DLQ, retries). **SNS**: Push fan-out to many subscribers (`SNS -> multiple SQS`). **EventBridge**: JSON content-based event routing & cron schedules.
+
+**37. ECS Fargate vs EKS?**
+- **ECS Fargate**: Simplest AWS-native serverless containers. **EKS**: Managed Kubernetes for teams using Helm, K8s CRDs, or multi-cloud portability.
+
+**38. How do you deploy updates with zero downtime and instant rollback in AWS?**
+- **Blue/Green deployment** (CodeDeploy + ALB Target Groups or Elastic Beanstalk URL swap).
+
+**39. How do you secure GitHub Actions deploying to AWS without storing Access Keys?**
+- Use **GitHub Actions OIDC** (`aws-actions/configure-aws-credentials@v4`) assuming an IAM Role scoped to your exact repo/branch.
+
+**40. Scenario: An ALB returns `502 Bad Gateway` vs `504 Gateway Timeout`. What's the difference?**
+- **`502`**: Target returned a malformed HTTP response or crashed/closed connection early. **`504`**: Target timed out (SG blocked traffic from `ALB-SG`, slow DB query, or backend exceeded ALB idle timeout).

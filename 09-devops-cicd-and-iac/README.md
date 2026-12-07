@@ -10,29 +10,52 @@ Never click through the AWS Console for production environments! Define every re
 | :--- | :--- | :--- | :--- |
 | **Language** | YAML / JSON | TypeScript, Python, Java, Go, C# | HCL (HashiCorp Config Language) |
 | **Cloud Support** | AWS only | AWS only (compiles to CloudFormation) | **Multi-cloud** (AWS, GCP, Azure, Cloudflare, GitHub) |
-| **State Management** | Managed automatically inside AWS Stacks | Managed via CloudFormation | State file (`terraform.tfstate` stored in **S3 + DynamoDB lock**) |
+| **State Management** | Managed automatically inside AWS Stacks | Managed via CloudFormation | State file (`terraform.tfstate` stored in **S3**) |
 | **Change Preview** | Change Sets | `cdk diff` | `terraform plan` |
-| **Best For** | AWS-native teams, StackSets across Org | App developers who love real programming languages | Platform/DevOps teams, multi-cloud & industry standard |
 
 ---
 
-## 2. AWS CloudFormation Essentials
+## 2. Get Started in AWS CloudFormation (Step-by-Step)
+
+**CloudFormation** turns a YAML/JSON blueprint into live AWS resources (**a Stack**) and lets you update or delete everything cleanly in one click.
 
 - **Template Sections**: `AWSTemplateFormatVersion`, `Parameters`, `Mappings`, `Conditions`, `Resources` *(only required section)*, `Outputs`.
-- **Intrinsic Functions**: `!Ref`, `!GetAtt`, `!Sub`, `!Join`, `!If`, `!ImportValue`.
-- **StackSets**: Deploy one CloudFormation template across **multiple AWS accounts and regions** in one operation.
+- **Intrinsic Functions**: `!Ref`, `!GetAtt`, `!Sub`, `!Select`, `!GetAZs`.
+- **StackSets**: Deploy one template across multiple AWS accounts and regions at once.
 - **Drift Detection**: Detect if someone manually edited resources in the AWS Console outside CloudFormation.
 
-See starter template: [cloudformation/s3-and-vpc.yaml](cloudformation/s3-and-vpc.yaml).
+### Hands-On: Deploy Your First CloudFormation Stack
+Using [cloudformation/s3-and-vpc.yaml](cloudformation/s3-and-vpc.yaml):
+
+```bash
+# 1. Validate template syntax
+aws cloudformation validate-template \
+  --template-body file://09-devops-cicd-and-iac/cloudformation/s3-and-vpc.yaml
+
+# 2. Deploy the Stack (creates VPC + Subnet + IGW + Encrypted S3 Bucket)
+aws cloudformation deploy \
+  --template-file 09-devops-cicd-and-iac/cloudformation/s3-and-vpc.yaml \
+  --stack-name hero-starter-stack \
+  --parameter-overrides EnvironmentName=dev
+
+# 3. View Outputs
+aws cloudformation describe-stacks \
+  --stack-name hero-starter-stack \
+  --query "Stacks[0].Outputs" --output table
+
+# 4. Cleanup (deletes ALL resources created by the stack!)
+aws cloudformation delete-stack --stack-name hero-starter-stack
+```
+
+*(Console alternative: **CloudFormation -> Create stack -> Upload a template file** -> pick `s3-and-vpc.yaml` -> Next -> Submit.)*
 
 ---
 
 ## 3. Terraform on AWS Best Practices
 
-1. Store remote state in **encrypted S3** with versioning enabled (and DynamoDB state locking or S3 native lockfile `use_lockfile = true`).
+1. Store remote state in **encrypted S3** with versioning enabled.
 2. Never hardcode AWS credentials in `.tf` files — use `aws sso login`, IAM roles, or GitHub OIDC.
-3. Organize into reusable **modules** (`modules/vpc`, `modules/eks`, `envs/dev`, `envs/prod`).
-4. Always run `terraform fmt`, `terraform validate`, and `terraform plan` before `terraform apply`.
+3. Always run `terraform fmt`, `terraform validate`, and `terraform plan` before `terraform apply`.
 
 See working Terraform starter in [terraform/](terraform/):
 - [main.tf](terraform/main.tf)
@@ -41,21 +64,7 @@ See working Terraform starter in [terraform/](terraform/):
 
 ---
 
-## 4. CI/CD on AWS
+## 4. CI/CD on AWS (CodePipeline, CodeBuild, CodeDeploy, GitHub OIDC)
 
-### AWS Native Pipeline
-- **CodeBuild**: Serverless build/test runner (`buildspec.yml`) — runs Docker builds, unit tests, Terraform plans.
-- **CodeDeploy**: Automated deployments to EC2, ASG, ECS, and Lambda supporting:
-  - **In-place** (Rolling)
-  - **Blue/Green** (spin up new fleet, switch ALB target group traffic, instant rollback)
-  - **Canary / Linear** (shift 10% traffic for 5 mins, then 100%)
-- **CodePipeline**: Orchestrates `Source (GitHub/CodeConnections) -> Build (CodeBuild) -> Deploy (CodeDeploy/CloudFormation)`.
-
-### Modern GitHub Actions -> AWS via OIDC (Zero Static Keys!)
-
-Instead of pasting `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY` into GitHub Secrets:
-1. Create an **IAM OIDC Identity Provider** (`token.actions.githubusercontent.com`) in AWS.
-2. Create an **IAM Role** trusting only your specific GitHub repo & branch (`repo:Singhkunall/AWS:ref:refs/heads/main`).
-3. GitHub Actions uses `aws-actions/configure-aws-credentials@v4` to receive short-lived STS tokens automatically.
-
-See ready-to-use workflow: [github-actions/aws-oidc-deploy.yml](github-actions/aws-oidc-deploy.yml).
+- **Complete AWS DevOps & CodePipeline Architecture + Demo**: See [codepipeline-demo.md](codepipeline-demo.md) (includes `CodeCommit` vs GitHub, `CodeBuild`, `CodeDeploy`, `buildspec.yml`, and `appspec.yml`).
+- **Modern GitHub Actions -> AWS via OIDC (Zero Static Keys)**: See [github-actions/aws-oidc-deploy.yml](github-actions/aws-oidc-deploy.yml).

@@ -95,4 +95,4 @@ flowchart LR
 - **Amazon Data Firehose**: Near-real-time managed delivery straight to S3, Redshift, OpenSearch (auto-batching & Parquet conversion).
 - **AWS Glue**: Serverless Spark ETL + **Glue Data Catalog** (schema discovery via Crawlers).
 - **Amazon Athena**: Pay **$5 per TB scanned** — **always store data in Parquet/ORC + partition by date (`year=/month=/day=`)** to slash costs by 90%+!
-- **Amazon Redshift**: Columnar MPP Data Warehouse; **Redshift Spectrum** queries S3 directly without loading data first.
+- **Amazon Redshift**: Columnar MPP Data Warehouse; **Redshift Spectrum** queries S3 directly without loading data first. See the complete **[Amazon Redshift Deep Dive & Warehouse Setup Demo](redshift-demo.md)**!

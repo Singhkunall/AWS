@@ -1,64 +1,85 @@
 # 07 — Monitoring, Observability, Governance & FinOps
 
-You cannot run production workloads safely without visibility into **metrics, logs, traces, API audits, compliance, and cost**.
+---
+
+## 1. Need for Cloud-Based Monitoring
+
+In traditional on-premises servers, you might SSH into 2 boxes and run `top` or check `/var/log/`. In the cloud:
+- Auto Scaling adds/terminates EC2 instances dynamically (servers disappear!).
+- Serverless apps split requests across Lambda, API Gateway, SQS, and DynamoDB.
+- You need **centralized, real-time monitoring** to catch errors before users complain, auto-scale on demand, audit security actions, and prevent surprise cloud bills.
 
 ---
 
-## 1. The Observability & Governance Quartet (Know the Difference!)
+## 2. The Observability & Governance Quartet
 
 | Service | Question It Answers | Key Data |
 | :--- | :--- | :--- |
 | **Amazon CloudWatch** | *"How is my system performing right now?"* | Metrics (CPU, Latency), Logs, Alarms, Dashboards |
-| **AWS CloudTrail** | *"Who did what API call, when, and from what IP?"* | Governance & API audit trail (IAM, console, CLI, SDK) |
-| **AWS Config** | *"What did my resource configuration look like over time, and is it compliant?"* | Resource configuration history + compliance rules |
-| **AWS X-Ray** | *"Where is the latency bottleneck inside my distributed microservices?"* | End-to-end distributed request traces & service map |
+| **AWS CloudTrail** | *"Who did what API call, when, and from what IP?"* | Governance & API audit trail |
+| **AWS Config** | *"What did my resource config look like over time, and is it compliant?"* | Config history + compliance rules |
+| **AWS X-Ray** | *"Where is the latency bottleneck across microservices?"* | Distributed request traces & service map |
 
 ---
 
-## 2. Amazon CloudWatch
+## 3. Amazon CloudWatch (Metrics, Alarms, Logs & Events)
 
-1. **Metrics**:
-   - Standard resolution: 1 minute (EC2 Basic = 5 mins free, Detailed = 1 min paid).
-   - **OS-level metrics** like **RAM (Memory) and Disk Usage** are NOT collected by default — install the **CloudWatch Agent** on EC2 to push them as custom metrics.
-2. **CloudWatch Logs**:
-   - **Logs Insights**: Fast SQL-like query engine over JSON/text logs.
-   - **Metric Filters**: Count occurrences (e.g., `"ERROR"` or `"401 Unauthorized"`) and trigger Alarms.
-   - **Subscription Filters**: Stream logs in real time to Lambda, Kinesis, or OpenSearch.
-3. **Alarms**: States = `OK`, `ALARM`, `INSUFFICIENT_DATA`. Actions -> SNS notification, Auto Scaling, or EC2 Stop/Reboot/Recover.
-4. **CloudWatch Synthetics (Canaries)**: Headless scripts checking endpoints/URLs every few minutes like real users.
+### A. CloudWatch Metrics & Alarms
+- **Standard Metrics**: EC2 CPU, Network, Disk I/O; S3 Bucket size; Lambda Invocations/Errors/Duration.
+- **Custom Metrics (OS RAM & Disk)**: AWS cannot see inside your EC2 OS by default—install the **CloudWatch Agent** to push Memory % and Disk Free %.
 
----
-
-## 3. AWS CloudTrail
-
-- Enabled by default for **90 days of Event History** (Management Events).
-- Create a **Trail** (multi-region + Organization trail) delivering immutable logs to S3 + CloudWatch Logs for long-term retention and **Log File Integrity Validation**.
-- **Management Events** (control plane: `CreateBucket`, `RunInstances`) vs **Data Events** (high volume data plane: `s3:GetObject`, `lambda:InvokeFunction` — opt-in).
-- **CloudTrail Insights**: Detects unusual API call spikes or error rate anomalies automatically.
+#### Demo: Create a CloudWatch CPU Alarm + Email Alert (5 Mins)
+1. **Create an SNS Topic**:
+   - AWS Console -> **SNS -> Topics -> Create topic** (`Standard`, name `ops-alerts`).
+   - Create **Subscription** -> Protocol: **Email** -> Enter your email -> **Confirm subscription** in your inbox!
+2. **Create a CloudWatch Alarm**:
+   - **CloudWatch -> Alarms -> All alarms -> Create alarm -> Select metric -> EC2 -> Per-Instance Metrics -> `CPUUtilization`**.
+   - Condition: **Greater than `70`%** for `1` datapoint (`5 minutes`).
+   - Notification: Send notification to `ops-alerts`.
+   - *(Optional test)*: Trigger alarm state via CLI:
+     ```bash
+     aws cloudwatch set-alarm-state --alarm-name "HighCPUAlarm" --state-value ALARM --state-reason "Testing SNS alert"
+     ```
 
 ---
 
-## 4. AWS Config
+### B. Amazon CloudWatch Logs (With Demo)
+Centralized log storage for EC2 (via Agent), Lambda (automatic!), VPC Flow Logs, and ECS.
+- **Logs Insights**: Fast query language over millions of log lines (`fields @timestamp, @message | filter @message like /ERROR/ | sort @timestamp desc | limit 20`).
+- **Metric Filters**: Turn text patterns (e.g., `404` or `Unauthorized`) into numerical metrics that trigger Alarms.
 
-- Tracks configuration changes over time (e.g., *"When was port 22 opened on `sg-1234`?"*).
-- **Config Rules**: Evaluate compliance continuously (e.g., `s3-bucket-public-read-prohibited`, `encrypted-volumes`, `iam-mfa-enabled-for-console-access`).
-- **Auto-Remediation**: Trigger an **SSM Automation Document** to automatically fix non-compliant resources (e.g., enable S3 encryption or revoke public access).
+#### Quick CloudWatch Logs Demo
+1. Run any Lambda function (or create a log group `/hero/app-logs`).
+2. Open **CloudWatch -> Logs -> Log groups** -> click the group -> view **Log streams**.
+3. Open **CloudWatch -> Logs -> Logs Insights**, select the log group, and run:
+   ```sql
+   fields @timestamp, @message
+   | sort @timestamp desc
+   | limit 20
+   ```
+4. Or tail live logs from your terminal:
+   ```bash
+   aws logs tail /aws/lambda/my-function --follow
+   ```
 
 ---
 
-## 5. AWS Systems Manager (SSM)
+### C. Amazon CloudWatch Events (Now Amazon EventBridge) + Demo
+**CloudWatch Events** was evolved and renamed to **Amazon EventBridge** (both names appear in older tutorials & exams—they use the same underlying engine!).
+- It watches for **state changes** in AWS (e.g., *"EC2 instance changed to `stopped`"*) or runs **cron schedules** (e.g., *"Every night at 10 PM"*), and triggers targets like Lambda, SNS, or Step Functions.
 
-The Swiss Army knife for fleet management (works on EC2 AND on-prem servers):
-- **Session Manager**: Zero-SSH encrypted shell access via IAM + CloudTrail session logging.
-- **Parameter Store**: Hierarchical config & secrets storage (`/prod/db/url`). Free for standard parameters!
-- **Patch Manager**: Automated OS patching on maintenance windows.
-- **Run Command**: Execute scripts across hundreds of EC2 instances at once without SSH.
+#### Demo: Get Instant Alert When Any EC2 Instance Stops
+1. Open **Amazon EventBridge** (or *CloudWatch -> Events -> Rules*) -> **Create rule**.
+2. Name: `ec2-stop-notifier` -> Rule type: **Rule with an event pattern**.
+3. Event source: **AWS services** -> Service: **EC2** -> Event type: **EC2 Instance State-change Notification** -> Specific state(s): **`stopped`**, **`terminated`**.
+4. Target: **SNS topic** -> select `ops-alerts`.
+5. Stop any test EC2 instance -> within seconds, EventBridge emails you the exact Instance ID and account details!
 
 ---
 
-## 6. Cost Management & FinOps
+## 4. AWS CloudTrail, AWS Config, SSM & FinOps
 
-- **AWS Cost Explorer**: Visualize historical spend and 12-month forecasts; filter by Service, Region, and **Cost Allocation Tags** (`Environment=Prod`, `Owner=Platform`).
-- **AWS Budgets**: Alert (and optionally auto-restrict via IAM) on Cost, Usage, Reservation, or Savings Plan thresholds.
-- **AWS Compute Optimizer**: ML recommendations to right-size overprovisioned EC2, EBS, and Lambda.
-- **AWS Trusted Advisor**: Best-practice checks across Cost, Performance, Security, Fault Tolerance, and Service Limits (full checks require Business/Enterprise Support; core security checks are free for all).
+- **AWS CloudTrail**: Records every console, CLI, and SDK API call (`90 days` Event History free; create a Multi-Region Trail to S3 for long-term compliance + Log Integrity Validation).
+- **AWS Config**: Tracks resource config snapshots & evaluates compliance rules (`s3-bucket-public-read-prohibited`) with optional SSM auto-remediation.
+- **AWS Systems Manager (SSM)**: Session Manager (zero-SSH access), Parameter Store (free config/secrets), Patch Manager, Run Command.
+- **Cost Explorer & AWS Budgets**: Track spend by tags, forecast bills, and trigger email alerts before hitting budget limits.
